@@ -27,8 +27,9 @@ const SCRIPT: &str = include_str!("claude.js");
 /// How often accounts are read unless the settings say otherwise.
 const DEFAULT_EVERY_MINUTES: u64 = 30;
 /// Hidden windows run their timers slowly, so a reading gets generous time; more when it also visits Billing.
-const POLL_TIMEOUT: Duration = Duration::from_secs(60);
-const BILLING_TIMEOUT: Duration = Duration::from_secs(90);
+const POLL_TIMEOUT: Duration = Duration::from_secs(45);
+/// Extra time for the renewal date once the numbers are in.
+const BILLING_TIMEOUT: Duration = Duration::from_secs(20);
 /// The renewal date rarely changes; look it up this often at most.
 const BILLING_EVERY_MS: u64 = 20 * 60 * 60 * 1000;
 
@@ -90,6 +91,24 @@ fn remember(app: &AppHandle, account_id: &str, reading: Value) {
     }
 }
 
+/// Waits for the page's next message. Hidden pages run their own timers very slowly, so the page is
+/// nudged from here every second to check its deadlines (see `__didebaanTick` in claude.js).
+fn wait_for(rx: &mpsc::Receiver<String>, window: &tauri::WebviewWindow, total: Duration) -> Option<String> {
+    let end = Instant::now() + total;
+    loop {
+        match rx.recv_timeout(Duration::from_secs(1)) {
+            Ok(data) => return Some(data),
+            Err(mpsc::RecvTimeoutError::Disconnected) => return None,
+            Err(mpsc::RecvTimeoutError::Timeout) => {
+                if Instant::now() >= end {
+                    return None;
+                }
+                let _ = window.eval("window.__didebaanTick && window.__didebaanTick()");
+            }
+        }
+    }
+}
+
 /// Opens the account's session in a hidden window, waits for the numbers and closes it.
 fn read_account(app: &AppHandle, account_id: &str, with_billing: bool) -> Value {
     let state = app.state::<ClaudeState>();
@@ -118,19 +137,26 @@ fn read_account(app: &AppHandle, account_id: &str, with_billing: bool) -> Value 
     let reading = match built {
         Err(e) => json!({ "error": e, "at": now_ms() }),
         Ok(window) => {
-            let got = rx.recv_timeout(if billing_due { BILLING_TIMEOUT } else { POLL_TIMEOUT });
-            let _ = window.destroy();
-            match got {
-                Ok(data) => {
-                    if billing_due {
-                        if let Ok(mut b) = state.billing_at.lock() {
-                            b.insert(account_id.to_string(), now_ms());
-                        }
+            let reading = match wait_for(&rx, &window, POLL_TIMEOUT) {
+                Some(data) if billing_due => {
+                    // Tried once is enough for today, whether or not the page showed a date.
+                    if let Ok(mut b) = state.billing_at.lock() {
+                        b.insert(account_id.to_string(), now_ms());
                     }
-                    json!({ "data": data, "at": now_ms() })
+                    match wait_for(&rx, &window, BILLING_TIMEOUT) {
+                        Some(billing) => json!({ "data": data, "billing": billing, "at": now_ms() }),
+                        None => json!({ "data": data, "at": now_ms() }),
+                    }
                 }
-                Err(_) => json!({ "error": "timeout", "at": now_ms() }),
-            }
+                Some(data) => json!({ "data": data, "at": now_ms() }),
+                // Where the page was stuck tells a sign-in redirect from a slow or blocked page.
+                None => {
+                    let at = window.url().map(|u| format!("{}{}", u.host_str().unwrap_or(""), u.path())).unwrap_or_default();
+                    json!({ "error": format!("timeout @ {at}"), "at": now_ms() })
+                }
+            };
+            let _ = window.destroy();
+            reading
         }
     };
     remember(app, account_id, reading.clone());

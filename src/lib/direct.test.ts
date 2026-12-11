@@ -37,6 +37,13 @@ describe('judgeReading', () => {
     expect(outcome).toMatchObject({ kind: 'ok', report: { renewal: { date: '2026-11-12', autoRenew: true } } });
   });
 
+  it('reads the renewal date from the separate Billing result', () => {
+    const second = encodeURIComponent(JSON.stringify({ billing: 'Your subscription will end on Dec 3, 2026.' }));
+    const outcome = judgeReading({ email: 'main.max@example.com' }, { ...reading(page), billing: second });
+    expect(outcome).toMatchObject({ kind: 'ok', report: { renewal: { date: '2026-12-03', autoRenew: false } } });
+    expect(judgeReading({ email: 'main.max@example.com' }, { ...reading(page), billing: '%7Bbroken' })).toMatchObject({ kind: 'ok' });
+  });
+
   it('takes the email from the page when the account has none yet', () => {
     const outcome = judgeReading({ email: ' ' }, reading(page));
     expect(outcome).toMatchObject({ kind: 'ok', email: 'main.max@example.com' });

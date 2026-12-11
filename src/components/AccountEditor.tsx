@@ -162,7 +162,7 @@ function DirectSection({ account }: { account: Account | undefined }) {
         ) : !link ? (
           <span className="muted xsmall">یک بار همین‌جا وارد این اکانت شو تا دیده‌بان هر نیم ساعت خودش مصرف را بخواند؛ بدون Chrome و افزونه.</span>
         ) : link.error ? (
-          <span className="warn-text xsmall">{DIRECT_ERRORS[link.error] ?? `آخرین خواندن ناموفق بود (${link.error}).`}</span>
+          <span className="warn-text xsmall">{DIRECT_ERRORS[link.error.split(' ')[0]] ?? `آخرین خواندن ناموفق بود (${link.error}).`}</span>
         ) : (
           <span className="muted xsmall">
             وصل است{link.checkedAt && <> · آخرین خواندن <Ago iso={link.checkedAt} now={new Date()} /></>}

@@ -73,7 +73,7 @@
   function pending() {
     try {
       var saved = JSON.parse(sessionStorage.getItem(KEY) || 'null');
-      return saved && Date.now() - saved.at < 120000 ? saved.result : null;
+      return saved && Date.now() - saved.at < 120000 ? saved : null;
     } catch (e) {
       return null;
     }
@@ -89,43 +89,106 @@
       .slice(0, 4);
   }
 
-  function finishWithBilling(result) {
-    var waited = 0;
-    (function look() {
+  // Hidden pages run their timers very slowly (WebKit stretches them to tens of seconds), so nothing
+  // here may depend on a timer alone: every wait is a deadline that is checked by the timer, by the
+  // app calling __didebaanTick from outside, and by page changes — whichever comes first.
+  var waits = [];
+  function later(fn, ms) {
+    waits.push({ fn: fn, due: Date.now() + ms });
+    setTimeout(tick, ms + 20);
+  }
+  function tick() {
+    var now = Date.now();
+    var due = waits.filter(function (w) {
+      return w.due <= now;
+    });
+    waits = waits.filter(function (w) {
+      return w.due > now;
+    });
+    due.forEach(function (w) {
+      try {
+        w.fn();
+      } catch (e) {}
+    });
+  }
+  window.__didebaanTick = tick;
+
+  // On the Billing page: looks for the renewal sentence until it shows up or time runs out.
+  function findBilling(then) {
+    var deadline = Date.now() + 12000;
+    var finished = false;
+    var observer = null;
+    function look(again) {
+      if (finished) return;
       var lines = /^\/settings\/billing/.test(location.pathname) ? billingLines() : [];
-      if (lines.length || waited >= 12000) {
-        try {
-          sessionStorage.removeItem(KEY);
-        } catch (e) {}
-        result.billing = lines.join('\n');
-        return done(result);
+      if (!lines.length && Date.now() < deadline) {
+        if (again) later(poll, 700);
+        return;
       }
-      waited += 500;
-      setTimeout(look, 500);
-    })();
+      finished = true;
+      if (observer) observer.disconnect();
+      try {
+        sessionStorage.removeItem(KEY);
+      } catch (e) {}
+      then(lines.join('\n'));
+    }
+    function poll() {
+      look(true);
+    }
+    try {
+      observer = new MutationObserver(function () {
+        look(false);
+      });
+      observer.observe(document.documentElement, { childList: true, subtree: true, characterData: true });
+    } catch (e) {}
+    poll();
+  }
+
+  function finishWithBilling(saved) {
+    findBilling(function (text) {
+      // In a sign-in window the numbers were kept back so everything arrives in one piece.
+      if (saved.result) {
+        saved.result.billing = text;
+        done(saved.result);
+      } else done({ billing: text });
+    });
   }
 
   function thenBilling(result) {
     if (MODE === 'poll') return done(result);
+    var login = MODE === 'login';
     try {
-      sessionStorage.setItem(KEY, JSON.stringify({ at: Date.now(), result: result }));
+      sessionStorage.setItem(KEY, JSON.stringify({ at: Date.now(), result: login ? result : null }));
     } catch (e) {
       return done(result);
     }
-    location.href = '/settings/billing';
+    if (login) {
+      location.href = '/settings/billing';
+      return;
+    }
+    // Hand the numbers over first, so a slow Billing page can never cost the reading itself; the
+    // app refuses that navigation, the page stays, and a moment later it moves on to Billing.
+    done(result);
+    later(function () {
+      location.href = '/settings/billing';
+    }, 1000);
   }
 
+  var attempting = false;
   async function attempt() {
+    if (attempting) return;
     // While the sign-in form is showing there is nothing to read yet.
-    if (MODE === 'login' && /^\/(login|logout|magic-link)/.test(location.pathname)) return setTimeout(attempt, 2500);
+    if (MODE === 'login' && /^\/(login|logout|magic-link)/.test(location.pathname)) return later(attempt, 2500);
+    attempting = true;
     tries++;
     try {
       thenBilling(await read());
     } catch (e) {
-      if (MODE !== 'login' && tries >= 6) {
+      attempting = false;
+      if (MODE !== 'login' && tries >= 4) {
         return done({ ok: false, error: e.status === 401 || e.status === 403 ? 'not-logged-in' : String(e.message || e) });
       }
-      setTimeout(attempt, 3000);
+      later(attempt, 3000);
     }
   }
 

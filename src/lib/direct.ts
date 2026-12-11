@@ -15,6 +15,8 @@ import type { Account } from './types';
 /** What the native side hands over for one account: the page's result (URI-encoded JSON) or why there is none. */
 export interface Reading {
   data?: string;
+  /** A second result from the Billing page (`{ billing }`), when the renewal date was looked up too. */
+  billing?: string;
   error?: string;
   /** When it was read, in milliseconds since the epoch. */
   at: number;
@@ -41,7 +43,16 @@ export function decodeReading(reading: Reading): Payload | null {
   if (!reading.data) return null;
   try {
     const payload = JSON.parse(decodeURIComponent(reading.data)) as Payload;
-    return payload && typeof payload === 'object' ? payload : null;
+    if (!payload || typeof payload !== 'object') return null;
+    if (reading.billing) {
+      try {
+        const extra = JSON.parse(decodeURIComponent(reading.billing)) as { billing?: unknown };
+        if (typeof extra?.billing === 'string') payload.billing = extra.billing;
+      } catch {
+        // The numbers still count without the renewal date.
+      }
+    }
+    return payload;
   } catch {
     return null;
   }
