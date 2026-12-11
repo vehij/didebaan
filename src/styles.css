@@ -3179,3 +3179,19 @@ body {
   padding: 0;
   justify-content: center;
 }
+
+/* reading the signed-in accounts one by one */
+.sync-btn .reading-name {
+  max-width: 140px;
+}
+.sync-btn .stop {
+  padding-inline-start: 6px;
+  border-inline-start: 1px solid var(--border-soft);
+  color: var(--muted);
+}
+.sync-btn:hover .stop {
+  color: var(--danger-fg);
+}
+.reading-now {
+  color: var(--info-fg);
+}

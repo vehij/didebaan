@@ -4,6 +4,7 @@ import { daysUntil, limitOf, scheduleOf, type LimitKind } from '../lib/time';
 import type { Account, Device } from '../lib/types';
 import { Icon } from './Icon';
 import { Ago, M } from './ui';
+import { useDirectState } from '../lib/direct';
 import { sessionAt } from '../lib/remote';
 import { SessionMeter, UsageMeter, toneStyle } from './UsageMeter';
 
@@ -86,6 +87,7 @@ export function AccountCard({
   calendar: CalendarKind;
   onEdit: () => void;
 }) {
+  const direct = useDirectState();
   const remote = account.remote;
   const session = account.active ? sessionAt(remote, now) : null;
   const products = account.active ? (remote?.products ?? []).filter((p) => p.pct > 0) : [];
@@ -176,10 +178,19 @@ export function AccountCard({
           </div>
         )}
         <div className="card-meta">
-          {account.active && account.direct?.error === 'not-logged-in' ? (
-            <span className="synced warn-text" title="در ویرایش اکانت دوباره وارد claude.ai شو">
+          {direct.current === account.id ? (
+            <span className="synced reading-now" role="status">
+              <span className="spin">
+                <Icon name="refresh" size={11} />
+              </span>
+              در حال خواندن…
+            </span>
+          ) : direct.queue.includes(account.id) ? (
+            <span className="synced">در صف</span>
+          ) : account.active && account.direct?.error ? (
+            <span className="synced warn-text" title={account.direct.error === 'not-logged-in' ? 'در ویرایش اکانت دوباره وارد claude.ai شو' : `آخرین خواندن ناموفق بود (${account.direct.error})`}>
               <Icon name="alert" size={11} />
-              نشست تمام شده
+              {account.direct.error === 'not-logged-in' ? 'نشست تمام شده' : 'خوانده نشد'}
             </span>
           ) : remote ? (
             <span

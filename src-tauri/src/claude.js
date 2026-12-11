@@ -1,7 +1,8 @@
 // Injected into the claude.ai pages Didebaan opens (one cookie store per account). It reads the same
 // usage numbers the Settings › Usage page shows and hands them back by navigating to a URL the app
 // intercepts; nothing is sent anywhere else. MODE is "login" (visible window, waits until the person
-// has signed in) or "poll" (hidden window, gives up quickly when the session has expired).
+// has signed in), "poll" (hidden window, gives up quickly when the session has expired) or
+// "poll-billing" (the same, and it also looks up the renewal date).
 (function () {
   if (window.top !== window || location.hostname !== 'claude.ai' || window.__didebaan) return;
   window.__didebaan = true;
@@ -105,6 +106,7 @@
   }
 
   function thenBilling(result) {
+    if (MODE === 'poll') return done(result);
     try {
       sessionStorage.setItem(KEY, JSON.stringify({ at: Date.now(), result: result }));
     } catch (e) {
@@ -120,7 +122,7 @@
     try {
       thenBilling(await read());
     } catch (e) {
-      if (MODE === 'poll' && tries >= 6) {
+      if (MODE !== 'login' && tries >= 6) {
         return done({ ok: false, error: e.status === 401 || e.status === 403 ? 'not-logged-in' : String(e.message || e) });
       }
       setTimeout(attempt, 3000);

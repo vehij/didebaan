@@ -97,11 +97,22 @@ export function judgeReading(account: Pick<Account, 'email'>, reading: Reading):
 // ---- transient UI state: who is being read, and messages from the last sign-in ----
 
 interface DirectState {
+  /** A run started from the dashboard is in progress. */
   busy: boolean;
+  /** The account whose claude.ai page is open right now (also during the half-hourly run). */
+  current: string | null;
+  /** Accounts of the current run that are still waiting for their turn. */
+  queue: string[];
+  /** Position in the current run. */
+  progress: { done: number; total: number; failed: number } | null;
+  /** True once the person asked the run to stop; it ends after the account being read. */
+  stopping: boolean;
+  /** How the last run from the dashboard ended. */
+  summary: { ok: number; failed: number; stopped: boolean } | null;
   /** Message per account id from its last sign-in attempt (e.g. signed in with another account). */
   messages: Record<string, string>;
 }
-let state: DirectState = { busy: false, messages: {} };
+let state: DirectState = { busy: false, current: null, queue: [], progress: null, stopping: false, summary: null, messages: {} };
 const listeners = new Set<() => void>();
 function set(patch: Partial<DirectState>) {
   state = { ...state, ...patch };
@@ -175,25 +186,64 @@ async function pull() {
   }
 }
 
-/** Reads every signed-in account right now, one after another. */
+/** An account read this recently is not read again by "update all". */
+const FRESH_MS = 3 * 60_000;
+/** Pause between two accounts in a run started from the dashboard. */
+const gapMs = () => 5000 + Math.random() * 5000;
+
+/** Waits, but returns early once the run was asked to stop. */
+async function pause(ms: number) {
+  const until = Date.now() + ms;
+  while (Date.now() < until && !state.stopping) await new Promise((r) => setTimeout(r, 250));
+}
+
+/** Which accounts "update all" reads: active, signed in, and not read in the last few minutes. */
+export function dueAccounts(accounts: Account[], now: number): string[] {
+  return accounts
+    .filter((a) => a.active && a.direct)
+    .filter((a) => a.direct!.error || !a.direct!.checkedAt || now - Date.parse(a.direct!.checkedAt) > FRESH_MS)
+    .map((a) => a.id);
+}
+
+/**
+ * Reads the signed-in accounts now: strictly one after another with a pause in between, so
+ * claude.ai never sees several accounts from this Mac at the same moment. With `only`, reads just
+ * that account (and its renewal date).
+ */
 export async function readDirectNow(only?: string) {
   if (!isTauri() || state.busy) return;
-  const ids = linkedAccounts()
-    .filter((a) => (only ? a.id === only : a.active))
-    .map((a) => a.id);
-  if (ids.length === 0) return;
-  set({ busy: true });
+  const ids = only ? [only] : dueAccounts(getDb().accounts, Date.now());
+  if (ids.length === 0) {
+    if (!only) set({ summary: { ok: 0, failed: 0, stopped: false } });
+    return;
+  }
+  let failed = 0;
+  let done = 0;
+  set({ busy: true, stopping: false, summary: null, queue: ids, progress: { done, total: ids.length, failed } });
   try {
     for (const accountId of ids) {
+      if (done > 0) await pause(gapMs());
+      if (state.stopping) break;
+      set({ queue: state.queue.filter((id) => id !== accountId) });
+      let ok = false;
       try {
-        applyReading(accountId, await invoke<Reading>('claude_poll', { accountId }));
+        applyReading(accountId, await invoke<Reading>('claude_poll', { accountId, billing: !!only }));
+        ok = getDb().accounts.find((a) => a.id === accountId)?.direct?.error === null;
       } catch {
         // One failing account must not stop the rest.
       }
+      done++;
+      if (!ok) failed++;
+      set({ progress: { done, total: ids.length, failed } });
     }
   } finally {
-    set({ busy: false });
+    set({ busy: false, current: null, queue: [], progress: null, summary: { ok: done - failed, failed, stopped: state.stopping && done < ids.length }, stopping: false });
   }
+}
+
+/** Ends the current run after the account that is being read. */
+export function stopDirect() {
+  if (state.busy) set({ stopping: true });
 }
 
 export async function startDirect() {
@@ -201,6 +251,9 @@ export async function startDirect() {
   const { listen } = await import('@tauri-apps/api/event');
   await listen<{ accountId: string; reading: Reading }>('claude-login', (e) => applyReading(e.payload.accountId, e.payload.reading, true));
   await listen('claude-updated', () => void pull());
+  await listen<{ accountId: string; reading: boolean }>('claude-progress', (e) =>
+    set({ current: e.payload.reading ? e.payload.accountId : state.current === e.payload.accountId ? null : state.current }),
+  );
   void pull();
   setInterval(() => void pull(), 60_000);
   window.addEventListener('focus', () => void pull());

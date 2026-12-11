@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { judgeReading, type Reading } from './direct';
+import { dueAccounts, judgeReading, type Reading } from './direct';
+import type { Account } from './types';
 
 const at = Date.parse('2026-10-26T10:00:00.000Z');
 const reading = (payload: unknown): Reading => ({ data: encodeURIComponent(JSON.stringify(payload)), at });
@@ -54,5 +55,23 @@ describe('judgeReading', () => {
   it('is ok without a report when the page has no usage numbers', () => {
     const outcome = judgeReading({ email: 'main.max@example.com' }, reading({ ...page, usage: {} }));
     expect(outcome).toMatchObject({ kind: 'ok', report: null });
+  });
+});
+
+describe('dueAccounts', () => {
+  const account = (id: string, active: boolean, direct: Account['direct']) => ({ id, active, direct }) as unknown as Account;
+  const minutesAgo = (m: number) => new Date(at - m * 60_000).toISOString();
+  const link = (checkedAt: string | null, error: string | null = null) => ({ linkedAt: minutesAgo(600), checkedAt, error });
+
+  it('reads signed-in active accounts, but not ones read a moment ago', () => {
+    const accounts = [
+      account('old', true, link(minutesAgo(40))),
+      account('fresh', true, link(minutesAgo(1))),
+      account('failed', true, link(minutesAgo(1), 'timeout')),
+      account('never', true, link(null)),
+      account('inactive', false, link(minutesAgo(40))),
+      account('manual', true, null),
+    ];
+    expect(dueAccounts(accounts, at)).toEqual(['old', 'failed', 'never']);
   });
 });

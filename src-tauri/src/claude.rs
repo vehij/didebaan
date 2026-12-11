@@ -2,7 +2,9 @@
 //!
 //! Each account gets its own WebKit data store (keyed by the account's UUID), so several accounts
 //! stay signed in side by side. A reading opens that account's store in a hidden window for a few
-//! seconds, runs `claude.js` on claude.ai and closes again; windows are opened one at a time.
+//! seconds, runs `claude.js` on claude.ai and closes again. Windows are opened one at a time with a
+//! pause in between, and the Billing page (renewal date) is visited at most about once a day per
+//! account, so claude.ai sees no more traffic than a person checking their usage page now and then.
 
 use std::{
     collections::HashMap,
@@ -23,7 +25,9 @@ const RESULT_HOST: &str = "didebaan.result";
 const USER_AGENT: &str = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.5 Safari/605.1.15";
 const SCRIPT: &str = include_str!("claude.js");
 const POLL_EVERY: Duration = Duration::from_secs(30 * 60);
-const POLL_TIMEOUT: Duration = Duration::from_secs(60);
+const POLL_TIMEOUT: Duration = Duration::from_secs(45);
+/// The renewal date rarely changes; look it up this often at most.
+const BILLING_EVERY_MS: u64 = 20 * 60 * 60 * 1000;
 
 #[derive(Default)]
 pub struct ClaudeState {
@@ -31,6 +35,8 @@ pub struct ClaudeState {
     results: Mutex<HashMap<String, Value>>,
     /// Held while a hidden window is open, so readings run one at a time.
     polling: Mutex<()>,
+    /// When each account's Billing page was last visited.
+    billing_at: Mutex<HashMap<String, u64>>,
 }
 
 static POPUPS: AtomicUsize = AtomicUsize::new(0);
@@ -82,15 +88,19 @@ fn remember(app: &AppHandle, account_id: &str, reading: Value) {
 }
 
 /// Opens the account's session in a hidden window, waits for the numbers and closes it.
-fn read_account(app: &AppHandle, account_id: &str) -> Value {
+fn read_account(app: &AppHandle, account_id: &str, with_billing: bool) -> Value {
     let state = app.state::<ClaudeState>();
     let _one_at_a_time = state.polling.lock();
+    let billing_due = with_billing
+        || state.billing_at.lock().map(|b| now_ms().saturating_sub(b.get(account_id).copied().unwrap_or(0)) > BILLING_EVERY_MS).unwrap_or(false);
+    let mode = if billing_due { "poll-billing" } else { "poll" };
+    let _ = app.emit("claude-progress", json!({ "accountId": account_id, "reading": true }));
     let label = format!("claude-poll-{account_id}");
     if let Some(stale) = app.get_webview_window(&label) {
         let _ = stale.destroy();
     }
     let (tx, rx) = mpsc::channel::<String>();
-    let built = claude_window(app, &label, account_id, "poll", "/settings/usage", move |data| {
+    let built = claude_window(app, &label, account_id, mode, "/settings/usage", move |data| {
         let _ = tx.send(data);
     })
     .and_then(|b| {
@@ -108,12 +118,20 @@ fn read_account(app: &AppHandle, account_id: &str) -> Value {
             let got = rx.recv_timeout(POLL_TIMEOUT);
             let _ = window.destroy();
             match got {
-                Ok(data) => json!({ "data": data, "at": now_ms() }),
+                Ok(data) => {
+                    if billing_due {
+                        if let Ok(mut b) = state.billing_at.lock() {
+                            b.insert(account_id.to_string(), now_ms());
+                        }
+                    }
+                    json!({ "data": data, "at": now_ms() })
+                }
                 Err(_) => json!({ "error": "timeout", "at": now_ms() }),
             }
         }
     };
     remember(app, account_id, reading.clone());
+    let _ = app.emit("claude-progress", json!({ "accountId": account_id, "reading": false }));
     reading
 }
 
@@ -135,19 +153,21 @@ fn linked_accounts(app: &AppHandle) -> Vec<String> {
         .unwrap_or_default()
 }
 
-/// Reads every signed-in account shortly after launch and then every half hour.
+/// Reads every signed-in account shortly after launch and then every half hour, one account at a
+/// time with an uneven pause of 20 to 40 seconds between them.
 pub fn spawn_polling(app: AppHandle) {
     std::thread::spawn(move || {
         std::thread::sleep(Duration::from_secs(20));
         loop {
             let ids = linked_accounts(&app);
-            for id in &ids {
-                read_account(&app, id);
-            }
-            if !ids.is_empty() {
+            for (i, id) in ids.iter().enumerate() {
+                if i > 0 {
+                    std::thread::sleep(Duration::from_millis(20_000 + now_ms() % 20_000));
+                }
+                read_account(&app, id, false);
                 let _ = app.emit("claude-updated", ());
             }
-            std::thread::sleep(POLL_EVERY);
+            std::thread::sleep(POLL_EVERY + Duration::from_millis(now_ms() % 120_000));
         }
     });
 }
@@ -198,8 +218,8 @@ pub fn claude_login(app: AppHandle, account_id: String) -> Result<(), String> {
 
 /// Reads one account now and returns `{ data | error, at }`.
 #[tauri::command(async)]
-pub fn claude_poll(app: AppHandle, account_id: String) -> Value {
-    read_account(&app, &account_id)
+pub fn claude_poll(app: AppHandle, account_id: String, billing: bool) -> Value {
+    read_account(&app, &account_id, billing)
 }
 
 /// The latest reading of every account, including ones taken while the dashboard was closed.
@@ -218,6 +238,9 @@ pub async fn claude_forget(app: AppHandle, account_id: String) -> Result<(), Str
     }
     if let Ok(mut results) = app.state::<ClaudeState>().results.lock() {
         results.remove(&account_id);
+    }
+    if let Ok(mut billing) = app.state::<ClaudeState>().billing_at.lock() {
+        billing.remove(&account_id);
     }
     let id = store_id(&account_id)?;
     #[cfg(target_vendor = "apple")]

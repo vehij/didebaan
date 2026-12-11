@@ -3,7 +3,7 @@ import { AccountCard } from '../components/AccountCard';
 import { Icon } from '../components/Icon';
 import { ProjectsManager } from '../components/ProjectInput';
 import { Ago, Countdown, M, Segmented } from '../components/ui';
-import { readDirectNow, useDirectState } from '../lib/direct';
+import { readDirectNow, stopDirect, useDirectState } from '../lib/direct';
 import { syncNow, useSyncState } from '../lib/sync';
 import { WEEKDAY_NAMES, formatDate, formatTime, ymd } from '../lib/jalali';
 import { allProjects, replaceDatabase, newId, useDb } from '../lib/store';
@@ -17,38 +17,62 @@ import { useNow } from '../lib/useNow';
 type Filter = 'all' | 'active' | 'inactive';
 type Sort = 'reset' | 'free' | 'renew' | 'name';
 
-/** Reads every account now (extension reports and accounts signed in here); shows how fresh the last pull is. */
+/**
+ * Reads every account now (extension reports and accounts signed in here). Signed-in accounts are
+ * read one after another; meanwhile the button names the one being read and stops the run when clicked.
+ */
 function SyncButton({ now, server }: { now: Date; server: boolean }) {
   const sync = useSyncState();
   const direct = useDirectState();
-  const busy = sync.busy || direct.busy;
+  const db = useDb();
   const error = server ? sync.error : null;
+  const run = direct.progress;
+  const reading = direct.current ? db.accounts.find((a) => a.id === direct.current)?.label : null;
+  const last = direct.summary;
   return (
-    <button
-      type="button"
-      className={`sync-btn ${error ? 'failed' : ''}`}
-      onClick={() => {
-        if (server) syncNow();
-        readDirectNow();
-      }}
-      disabled={busy}
-      title={error ? `آخرین تلاش ناموفق بود: ${error}` : 'گرفتن آخرین عددها'}
-    >
-      <span className={busy ? 'spin' : undefined}>
-        <Icon name="refresh" size={13} />
-      </span>
-      {busy ? (
-        'در حال همگام‌سازی…'
-      ) : error ? (
-        'همگام نشد؛ دوباره'
-      ) : server && sync.lastSyncAt ? (
-        <>
-          همگام‌سازی · <Ago iso={sync.lastSyncAt} now={now} />
-        </>
-      ) : (
-        'همگام‌سازی'
+    <>
+      <button
+        type="button"
+        className={`sync-btn ${error ? 'failed' : ''}`}
+        onClick={() => {
+          if (direct.busy) return stopDirect();
+          if (server) syncNow();
+          readDirectNow();
+        }}
+        disabled={(sync.busy && !direct.busy) || direct.stopping}
+        title={direct.busy ? 'اکانت‌ها یکی‌یکی و با فاصله خوانده می‌شوند. برای توقف کلیک کن.' : error ? `آخرین تلاش ناموفق بود: ${error}` : 'گرفتن آخرین عددها'}
+      >
+        <span className={sync.busy || direct.busy ? 'spin' : undefined}>
+          <Icon name="refresh" size={13} />
+        </span>
+        {direct.busy && run ? (
+          <>
+            {direct.stopping ? 'در حال توقف…' : reading ? <span className="ellipsis reading-name">{reading}</span> : 'مکث کوتاه…'}
+            <M className="count">
+              {Math.min(run.done + 1, run.total)}/{run.total}
+            </M>
+            {!direct.stopping && <span className="stop">توقف</span>}
+          </>
+        ) : sync.busy ? (
+          'در حال همگام‌سازی…'
+        ) : error ? (
+          'همگام نشد؛ دوباره'
+        ) : server && sync.lastSyncAt ? (
+          <>
+            همگام‌سازی · <Ago iso={sync.lastSyncAt} now={now} />
+          </>
+        ) : (
+          'همگام‌سازی'
+        )}
+      </button>
+      {!direct.busy && last && (
+        <span className={`xsmall ${last.failed ? 'warn-text' : 'muted'}`} role="status">
+          {last.ok + last.failed === 0
+            ? 'همه همین چند دقیقه‌ی پیش خوانده شده‌اند'
+            : `${last.ok} اکانت خوانده شد${last.failed ? ` · ${last.failed} ناموفق` : ''}${last.stopped ? ' · متوقف شد' : ''}`}
+        </span>
       )}
-    </button>
+    </>
   );
 }
 
