@@ -777,7 +777,7 @@ dependencies = [
 
 [[package]]
 name = "didebaan"
-version = "0.12.2"
+version = "0.12.3"
 dependencies = [
  "serde_json",
  "tauri",
