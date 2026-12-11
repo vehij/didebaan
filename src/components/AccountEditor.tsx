@@ -172,12 +172,12 @@ function DirectSection({ account }: { account: Account | undefined }) {
       </div>
       {account && (
         <div className="row gap-6">
-          {link && !link.error && (
+          {link && link.error !== 'not-logged-in' && (
             <button type="button" className="btn" disabled={direct.busy} onClick={() => readDirectNow(account.id)}>
               <span className={direct.busy ? 'spin' : undefined}>
                 <Icon name="refresh" size={14} />
               </span>
-              خواندن الان
+              {link.error ? 'دوباره بخوان' : 'خواندن الان'}
             </button>
           )}
           {(!link || link.error === 'not-logged-in') && (

@@ -3195,3 +3195,48 @@ body {
 .reading-now {
   color: var(--info-fg);
 }
+
+/* read one account again */
+.retry {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  height: 18px;
+  min-width: 18px;
+  justify-content: center;
+  border-radius: 6px;
+  color: inherit;
+  cursor: pointer;
+}
+.retry.labelled {
+  margin-inline-start: 4px;
+  padding: 0 6px;
+  background: var(--chip);
+  color: var(--ink-2);
+  font-weight: 600;
+}
+.retry:hover {
+  background: var(--chip);
+  color: var(--ink);
+}
+.retry[aria-disabled='true'] {
+  opacity: 0.45;
+  cursor: default;
+}
+.direct-list {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.direct-list li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  padding: 6px 10px;
+  border-radius: 10px;
+  background: var(--surface-2);
+  font-size: 13px;
+}

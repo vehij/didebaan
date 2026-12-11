@@ -10,6 +10,7 @@ import { blankAccount } from '../components/AccountEditor';
 import { Ago } from '../components/ui';
 import { getDb, normalize, replaceDatabase, saveAccount, updateNotifySettings, updateSettings, useDb } from '../lib/store';
 import { useNow } from '../lib/useNow';
+import { linkAccount, readDirectNow, useDirectState } from '../lib/direct';
 import { dataDir, exportBackup, isTauri } from '../lib/storage';
 
 export function Settings() {
@@ -30,6 +31,7 @@ export function Settings() {
   const [copied, setCopied] = useState(false);
   const [confirmOff, setConfirmOff] = useState(false);
   const desktop = isTauri();
+  const direct = useDirectState();
 
   useEffect(() => {
     dataDir().then(setDir).catch(() => setDir(null));
@@ -225,6 +227,48 @@ export function Settings() {
               ]}
             />
           </div>
+          <ul className="direct-list">
+            {db.accounts
+              .filter((a) => a.direct)
+              .map((a) => {
+                const link = a.direct!;
+                const expired = link.error === 'not-logged-in';
+                const reading = direct.current === a.id;
+                return (
+                  <li key={a.id}>
+                    <span className="ellipsis grow">{a.label}</span>
+                    <span className={`xsmall ${link.error ? 'warn-text' : 'muted'}`} title={link.error ?? undefined}>
+                      {reading ? (
+                        'در حال خواندن…'
+                      ) : direct.queue.includes(a.id) ? (
+                        'در صف'
+                      ) : !a.active ? (
+                        'غیرفعال'
+                      ) : expired ? (
+                        'نشست تمام شده'
+                      ) : link.error ? (
+                        `خوانده نشد (${link.error})`
+                      ) : link.checkedAt ? (
+                        <Ago iso={link.checkedAt} now={now} />
+                      ) : (
+                        'هنوز خوانده نشده'
+                      )}
+                    </span>
+                    <button
+                      type="button"
+                      className="btn sm"
+                      disabled={!expired && direct.busy}
+                      onClick={() => (expired ? linkAccount(a.id) : readDirectNow(a.id))}
+                    >
+                      <span className={reading ? 'spin' : undefined}>
+                        <Icon name="refresh" size={13} />
+                      </span>
+                      {expired ? 'ورود دوباره' : link.error ? 'دوباره' : 'خواندن'}
+                    </button>
+                  </li>
+                );
+              })}
+          </ul>
         </section>
       )}
 

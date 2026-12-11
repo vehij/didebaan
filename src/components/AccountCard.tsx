@@ -4,7 +4,7 @@ import { daysUntil, limitOf, scheduleOf, type LimitKind } from '../lib/time';
 import type { Account, Device } from '../lib/types';
 import { Icon } from './Icon';
 import { Ago, M } from './ui';
-import { useDirectState } from '../lib/direct';
+import { linkAccount, readDirectNow, useDirectState } from '../lib/direct';
 import { sessionAt } from '../lib/remote';
 import { SessionMeter, UsageMeter, toneStyle } from './UsageMeter';
 
@@ -70,6 +70,42 @@ export function StatusPill({ active }: { active: boolean }) {
     <span className={`status ${active ? 'on' : 'off'}`}>
       <span className="dot" />
       {active ? 'فعال' : 'غیرفعال'}
+    </span>
+  );
+}
+
+/**
+ * Reads just this account again (or reopens the sign-in when its session has ended). The card
+ * itself is a button, so this is a span acting as one and keeps its clicks to itself.
+ */
+function RetryButton({ account, busy }: { account: Account; busy: boolean }) {
+  const expired = account.direct?.error === 'not-logged-in';
+  const failed = !!account.direct?.error;
+  const run = () => {
+    if (expired) void linkAccount(account.id);
+    else if (!busy) void readDirectNow(account.id);
+  };
+  return (
+    <span
+      role="button"
+      tabIndex={0}
+      className={`retry ${failed ? 'labelled' : ''}`}
+      aria-disabled={busy && !expired}
+      aria-label={expired ? `ورود دوباره به ${account.label}` : `خواندن دوباره‌ی ${account.label}`}
+      title={expired ? 'ورود دوباره به claude.ai' : busy ? 'یک خواندن دیگر در جریان است' : 'فقط همین اکانت را الان بخوان'}
+      onClick={(e) => {
+        e.stopPropagation();
+        run();
+      }}
+      onKeyDown={(e) => {
+        if (e.key !== 'Enter' && e.key !== ' ') return;
+        e.preventDefault();
+        e.stopPropagation();
+        run();
+      }}
+    >
+      <Icon name="refresh" size={11} />
+      {failed && (expired ? 'ورود' : 'دوباره')}
     </span>
   );
 }
@@ -191,6 +227,12 @@ export function AccountCard({
             <span className="synced warn-text" title={account.direct.error === 'not-logged-in' ? 'در ویرایش اکانت دوباره وارد claude.ai شو' : `آخرین خواندن ناموفق بود (${account.direct.error})`}>
               <Icon name="alert" size={11} />
               {account.direct.error === 'not-logged-in' ? 'نشست تمام شده' : 'خوانده نشد'}
+              <RetryButton account={account} busy={direct.busy} />
+            </span>
+          ) : remote && account.active && account.direct ? (
+            <span className={`synced ${now.getTime() - Date.parse(remote.capturedAt) > STALE_MS ? 'warn-text' : ''}`} title="آخرین عدد خودکار از دیده‌بان">
+              <RetryButton account={account} busy={direct.busy} />
+              <Ago iso={remote.capturedAt} now={now} />
             </span>
           ) : remote ? (
             <span

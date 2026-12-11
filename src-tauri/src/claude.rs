@@ -26,7 +26,9 @@ const USER_AGENT: &str = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleW
 const SCRIPT: &str = include_str!("claude.js");
 /// How often accounts are read unless the settings say otherwise.
 const DEFAULT_EVERY_MINUTES: u64 = 30;
-const POLL_TIMEOUT: Duration = Duration::from_secs(45);
+/// Hidden windows run their timers slowly, so a reading gets generous time; more when it also visits Billing.
+const POLL_TIMEOUT: Duration = Duration::from_secs(60);
+const BILLING_TIMEOUT: Duration = Duration::from_secs(90);
 /// The renewal date rarely changes; look it up this often at most.
 const BILLING_EVERY_MS: u64 = 20 * 60 * 60 * 1000;
 
@@ -116,7 +118,7 @@ fn read_account(app: &AppHandle, account_id: &str, with_billing: bool) -> Value 
     let reading = match built {
         Err(e) => json!({ "error": e, "at": now_ms() }),
         Ok(window) => {
-            let got = rx.recv_timeout(POLL_TIMEOUT);
+            let got = rx.recv_timeout(if billing_due { BILLING_TIMEOUT } else { POLL_TIMEOUT });
             let _ = window.destroy();
             match got {
                 Ok(data) => {
