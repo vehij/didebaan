@@ -3088,3 +3088,31 @@ body {
   border-radius: 13px;
   background: var(--surface-2);
 }
+
+/* accounts Didebaan reads by itself */
+.direct-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+  padding: 1px 7px;
+  border-radius: 6px;
+  background: var(--ok-bg);
+  color: var(--ok-fg);
+  font-size: 10.5px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.direct-badge i {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--ok-dot);
+}
+.direct-badge.off {
+  background: var(--warn-bg);
+  color: var(--warn-fg);
+}
+.direct-badge.off i {
+  background: currentColor;
+}

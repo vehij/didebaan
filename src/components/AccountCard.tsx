@@ -100,6 +100,15 @@ export function AccountCard({
             <span className="account-name ellipsis">{account.label}</span>
             <M className="plan">{account.plan}</M>
             {!account.active && <span className="tag">غیرفعال</span>}
+            {account.active && account.direct && (
+              <span
+                className={`direct-badge ${account.direct.error ? 'off' : ''}`}
+                title={account.direct.error ? 'به claude.ai وصل است ولی آخرین خواندن ناموفق بود' : 'دیده‌بان خودش مصرف این اکانت را از claude.ai می‌خواند'}
+              >
+                <i />
+                مستقیم
+              </span>
+            )}
           </div>
           <div className="account-sub">
             {account.email && <M className="ellipsis">{account.email}</M>}
