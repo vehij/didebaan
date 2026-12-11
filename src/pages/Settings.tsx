@@ -204,6 +204,30 @@ export function Settings() {
         )}
       </section>
 
+      {desktop && db.accounts.some((a) => a.direct) && (
+        <section className="card settings-section">
+          <h2 className="section-title">خواندن مستقیم از claude.ai</h2>
+          <div className="row-between wrap gap-16">
+            <span className="muted small">
+              اکانت‌هایی که داخل دیده‌بان واردشان شده‌ای هر چند وقت یک بار خودکار خوانده شوند؟ همیشه یکی‌یکی و با فاصله خوانده می‌شوند؛ دکمه‌ی
+              «همگام‌سازی» داشبورد هر وقت بخواهی کار می‌کند.
+            </span>
+            <Segmented<string>
+              label="فاصله‌ی خواندن خودکار"
+              value={String(db.settings.directEveryMinutes ?? 30)}
+              onChange={(v) => updateSettings({ directEveryMinutes: Number(v) })}
+              options={[
+                { value: '30', label: 'نیم ساعت' },
+                { value: '60', label: '۱ ساعت' },
+                { value: '120', label: '۲ ساعت' },
+                { value: '240', label: '۴ ساعت' },
+                { value: '0', label: 'فقط دستی' },
+              ]}
+            />
+          </div>
+        </section>
+      )}
+
       <section className="card settings-section">
         <h2 className="section-title">تقویم</h2>
         <div className="row-between wrap gap-16">

@@ -13,7 +13,7 @@ use std::{
         atomic::{AtomicUsize, Ordering},
         mpsc, Mutex,
     },
-    time::{Duration, SystemTime, UNIX_EPOCH},
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
 use serde_json::{json, Value};
@@ -24,7 +24,8 @@ const RESULT_HOST: &str = "didebaan.result";
 /// Safari's user agent: some sign-in providers refuse the bare embedded-webview one.
 const USER_AGENT: &str = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.5 Safari/605.1.15";
 const SCRIPT: &str = include_str!("claude.js");
-const POLL_EVERY: Duration = Duration::from_secs(30 * 60);
+/// How often accounts are read unless the settings say otherwise.
+const DEFAULT_EVERY_MINUTES: u64 = 30;
 const POLL_TIMEOUT: Duration = Duration::from_secs(45);
 /// The renewal date rarely changes; look it up this often at most.
 const BILLING_EVERY_MS: u64 = 20 * 60 * 60 * 1000;
@@ -135,12 +136,14 @@ fn read_account(app: &AppHandle, account_id: &str, with_billing: bool) -> Value 
     reading
 }
 
+fn saved_db(app: &AppHandle) -> Option<Value> {
+    let path = crate::db_path(app).ok()?;
+    serde_json::from_str(&fs::read_to_string(path).ok()?).ok()
+}
+
 /// Ids of the active accounts that are signed in here, read from the saved database so this keeps
 /// working while the dashboard window is closed.
-fn linked_accounts(app: &AppHandle) -> Vec<String> {
-    let Ok(path) = crate::db_path(app) else { return Vec::new() };
-    let Ok(text) = fs::read_to_string(path) else { return Vec::new() };
-    let Ok(db) = serde_json::from_str::<Value>(&text) else { return Vec::new() };
+fn linked_accounts(db: &Value) -> Vec<String> {
     db["accounts"]
         .as_array()
         .map(|accounts| {
@@ -153,21 +156,41 @@ fn linked_accounts(app: &AppHandle) -> Vec<String> {
         .unwrap_or_default()
 }
 
-/// Reads every signed-in account shortly after launch and then every half hour, one account at a
-/// time with an uneven pause of 20 to 40 seconds between them.
+/// Minutes between automatic readings, from the settings; `None` when automatic reading is off.
+fn every_minutes(db: &Value) -> Option<u64> {
+    match db["settings"]["directEveryMinutes"].as_u64() {
+        Some(0) => None,
+        Some(minutes) => Some(minutes.clamp(15, 24 * 60)),
+        None => Some(DEFAULT_EVERY_MINUTES),
+    }
+}
+
+/// Reads every signed-in account shortly after launch and then at the interval chosen in the
+/// settings (half an hour by default), one account at a time with an uneven pause of 20 to 40
+/// seconds between them. The settings are looked at again every half minute, so a change applies
+/// without restarting.
 pub fn spawn_polling(app: AppHandle) {
     std::thread::spawn(move || {
         std::thread::sleep(Duration::from_secs(20));
+        let mut last_run: Option<Instant> = None;
+        let mut jitter = Duration::ZERO;
         loop {
-            let ids = linked_accounts(&app);
-            for (i, id) in ids.iter().enumerate() {
-                if i > 0 {
-                    std::thread::sleep(Duration::from_millis(20_000 + now_ms() % 20_000));
+            if let Some(db) = saved_db(&app) {
+                let due = every_minutes(&db)
+                    .is_some_and(|minutes| last_run.is_none_or(|at| at.elapsed() >= Duration::from_secs(minutes * 60) + jitter));
+                if due {
+                    for (i, id) in linked_accounts(&db).iter().enumerate() {
+                        if i > 0 {
+                            std::thread::sleep(Duration::from_millis(20_000 + now_ms() % 20_000));
+                        }
+                        read_account(&app, id, false);
+                        let _ = app.emit("claude-updated", ());
+                    }
+                    last_run = Some(Instant::now());
+                    jitter = Duration::from_millis(now_ms() % 120_000);
                 }
-                read_account(&app, id, false);
-                let _ = app.emit("claude-updated", ());
             }
-            std::thread::sleep(POLL_EVERY + Duration::from_millis(now_ms() % 120_000));
+            std::thread::sleep(Duration::from_secs(30));
         }
     });
 }

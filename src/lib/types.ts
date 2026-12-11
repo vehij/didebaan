@@ -113,6 +113,8 @@ export interface Settings {
    * `ignored` lists emails the extensions report but the user does not want offered as new accounts.
    */
   sync: { url: string; key: string | null; ignored?: string[] };
+  /** Minutes between automatic readings of accounts signed in inside the app (see src-tauri/src/claude.rs); 0 = only when asked. Default 30. */
+  directEveryMinutes?: number;
 }
 
 export interface Database {
