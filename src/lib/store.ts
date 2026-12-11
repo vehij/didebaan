@@ -66,6 +66,18 @@ function commit(next: Database) {
 }
 
 /** Fills in fields added in later versions so older files keep loading. */
+/** Accounts used to have a single `project`; they now carry a list. */
+function withProjects(a: Account): Account {
+  const { project, ...rest } = a as Account & { project?: unknown };
+  const list = Array.isArray(rest.projects) ? rest.projects : typeof project === 'string' ? [project] : [];
+  return { ...rest, projects: cleanProjects(list) };
+}
+
+/** Trims, drops empties and repeats, keeps the order. */
+export function cleanProjects(names: unknown[]): string[] {
+  return [...new Set(names.filter((n): n is string => typeof n === 'string').map((n) => n.trim()).filter(Boolean))];
+}
+
 export function normalize(raw: unknown): Database {
   const base = emptyDatabase();
   if (!raw || typeof raw !== 'object') return base;
@@ -73,7 +85,7 @@ export function normalize(raw: unknown): Database {
   return {
     version: 1,
     devices: Array.isArray(r.devices) ? r.devices.map((d) => ({ ...d, project: d.project ?? '', status: d.status === 'working' ? 'working' : 'idle', statusAt: d.statusAt ?? null })) : [],
-    accounts: Array.isArray(r.accounts) ? r.accounts.map((a) => ({ ...a, project: a.project ?? '' })) : [],
+    accounts: Array.isArray(r.accounts) ? r.accounts.map(withProjects) : [],
     usage: Array.isArray(r.usage) ? r.usage : [],
     settings: { ...base.settings, ...(r.settings ?? {}), notify: { ...base.settings.notify, ...(r.settings?.notify ?? {}) }, sync: { ...base.settings.sync, ...(r.settings?.sync ?? {}) } },
     notified: Array.isArray(r.notified) ? r.notified : [],
@@ -208,7 +220,23 @@ export function applyRemote(reports: RemoteReport[]): RemoteReport[] {
 
 /** Every project name used on an account or a device, for suggestions. */
 export function allProjects(db: Database): string[] {
-  return [...new Set([...db.accounts.map((a) => a.project), ...db.devices.map((d) => d.project)].map((p) => p.trim()).filter(Boolean))].sort((a, b) =>
-    a.localeCompare(b, 'fa'),
-  );
+  return cleanProjects([...db.accounts.flatMap((a) => a.projects), ...db.devices.map((d) => d.project)]).sort((a, b) => a.localeCompare(b, 'fa'));
+}
+
+/** Renames a project on every account and device; an empty new name removes it from all of them. */
+export function renamedProject(db: Database, from: string, to: string): Database {
+  const next = to.trim();
+  return {
+    ...db,
+    accounts: db.accounts.map((a) => (a.projects.includes(from) ? { ...a, projects: cleanProjects(a.projects.map((p) => (p === from ? next : p))) } : a)),
+    devices: db.devices.map((d) => (d.project.trim() === from ? { ...d, project: next } : d)),
+  };
+}
+
+export function renameProject(from: string, to: string) {
+  commit(renamedProject(db, from, to));
+}
+
+export function deleteProject(name: string) {
+  commit(renamedProject(db, name, ''));
 }

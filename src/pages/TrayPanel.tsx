@@ -117,7 +117,7 @@ export function TrayPanel() {
                 <div className="row-between">
                   <span className="strong small">
                     {a.label}
-                    {a.project && <span className="muted xsmall"> · {a.project}</span>}
+                    {a.projects.length > 0 && <span className="muted xsmall"> · {a.projects.join('، ')}</span>}
                   </span>
                   <span className="xsmall muted">
                     ریست <Countdown to={at} now={now} />

@@ -43,7 +43,7 @@ export function sampleDatabase(newId: () => string, now = new Date()): Database 
     id: newId(),
     label,
     email,
-    project,
+    projects: project ? [project] : [],
     plan,
     active,
     deviceIds,

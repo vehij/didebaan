@@ -62,12 +62,63 @@
     };
   }
 
+  // The renewal date is only shown on the Billing page, so after the numbers are read the window
+  // goes there once. Only the sentences that carry the subscription's date are taken — never card
+  // details, amounts or invoices.
+  var KEY = '__didebaan_pending';
+  var DATED = /\bon\s+[A-Za-z]{3,9}\.?\s+\d{1,2},?\s+\d{4}/;
+  var RENEWS = /renew|will\s+(end|expire|be\s+cancell?ed)|\bends\b|\bexpires\b|access\s+until/i;
+
+  function pending() {
+    try {
+      var saved = JSON.parse(sessionStorage.getItem(KEY) || 'null');
+      return saved && Date.now() - saved.at < 120000 ? saved.result : null;
+    } catch (e) {
+      return null;
+    }
+  }
+
+  function billingLines() {
+    var text = (document.body && document.body.innerText) || '';
+    return text
+      .split('\n')
+      .filter(function (line) {
+        return line.length < 300 && DATED.test(line) && RENEWS.test(line);
+      })
+      .slice(0, 4);
+  }
+
+  function finishWithBilling(result) {
+    var waited = 0;
+    (function look() {
+      var lines = /^\/settings\/billing/.test(location.pathname) ? billingLines() : [];
+      if (lines.length || waited >= 12000) {
+        try {
+          sessionStorage.removeItem(KEY);
+        } catch (e) {}
+        result.billing = lines.join('\n');
+        return done(result);
+      }
+      waited += 500;
+      setTimeout(look, 500);
+    })();
+  }
+
+  function thenBilling(result) {
+    try {
+      sessionStorage.setItem(KEY, JSON.stringify({ at: Date.now(), result: result }));
+    } catch (e) {
+      return done(result);
+    }
+    location.href = '/settings/billing';
+  }
+
   async function attempt() {
     // While the sign-in form is showing there is nothing to read yet.
     if (MODE === 'login' && /^\/(login|logout|magic-link)/.test(location.pathname)) return setTimeout(attempt, 2500);
     tries++;
     try {
-      done(await read());
+      thenBilling(await read());
     } catch (e) {
       if (MODE === 'poll' && tries >= 6) {
         return done({ ok: false, error: e.status === 401 || e.status === 403 ? 'not-logged-in' : String(e.message || e) });
@@ -140,5 +191,7 @@
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', addLinkBar);
   else addLinkBar();
 
-  attempt();
+  var waiting = pending();
+  if (waiting) finishWithBilling(waiting);
+  else attempt();
 })();

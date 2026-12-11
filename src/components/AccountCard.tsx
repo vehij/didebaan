@@ -112,10 +112,11 @@ export function AccountCard({
           </div>
           <div className="account-sub">
             {account.email && <M className="ellipsis">{account.email}</M>}
-            {account.project && (
-              <span className="account-project">
+            {account.projects.length > 0 && (
+              <span className="account-project" title={account.projects.join('، ')}>
                 <Icon name="folder" size={11} />
-                {account.project}
+                <span className="ellipsis">{account.projects[0]}</span>
+                {account.projects.length > 1 && <M className="more">+{account.projects.length - 1}</M>}
               </span>
             )}
           </div>

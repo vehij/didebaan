@@ -2,12 +2,12 @@ import { useEffect, useState, type CSSProperties, type ReactNode } from 'react';
 import { linkAccount, readDirectNow, unlinkAccount, useDirectState } from '../lib/direct';
 import { isTauri } from '../lib/storage';
 import { WEEKDAY_NAMES, WEEK_ORDER, formatDate, formatTime, ymd } from '../lib/jalali';
-import { deleteAccount, newId, saveAccount, updateSettings, useDb } from '../lib/store';
+import { cleanProjects, deleteAccount, newId, saveAccount, updateSettings, useDb } from '../lib/store';
 import { nextReset, type Schedule } from '../lib/time';
 import { PLANS, type Account, type Plan, type WeeklyLimit, type Weekday } from '../lib/types';
 import { DatePicker } from './DatePicker';
 import { Icon } from './Icon';
-import { ProjectInput } from './ProjectInput';
+import { ProjectsInput } from './ProjectInput';
 import { Select } from './Select';
 import { toneStyle } from './UsageMeter';
 import { TimePicker } from './TimePicker';
@@ -20,7 +20,7 @@ export function blankAccount(): Account {
     id: newId(),
     label: '',
     email: '',
-    project: '',
+    projects: [],
     plan: 'Max 5x',
     active: true,
     deviceIds: [],
@@ -203,12 +203,19 @@ export function AccountEditor({ accountId, onClose }: { accountId: string | null
   const [error, setError] = useState<string | null>(null);
   const [armed, setArmed] = useState(false);
   const set = (patch: Partial<Account>) => setDraft((d) => ({ ...d, ...patch }));
+  // A project name typed but not yet added still counts when saving.
+  const [projectText, setProjectText] = useState('');
 
   // Signing in from this dialog can fill in the account's email while the form is open.
   const savedEmail = existing?.email ?? '';
   useEffect(() => {
     if (savedEmail) setDraft((d) => (d.email.trim() ? d : { ...d, email: savedEmail }));
   }, [savedEmail]);
+  // …and the renewal date, which the reading takes from the Billing page.
+  const savedRenewal = existing?.renewalDate ?? null;
+  useEffect(() => {
+    if (savedRenewal) setDraft((d) => (d.renewalDate === savedRenewal ? d : { ...d, renewalDate: savedRenewal }));
+  }, [savedRenewal]);
 
   const calendar = db.settings.calendar;
 
@@ -219,7 +226,7 @@ export function AccountEditor({ accountId, onClose }: { accountId: string | null
   const save = () => {
     if (!draft.label.trim()) return setError('یک نام نمایشی برای اکانت بنویس.');
     const fable = draft.fableSameReset ? { ...draft.fable, resetWeekday: draft.total.resetWeekday, resetTime: draft.total.resetTime } : draft.fable;
-    saveAccount({ ...draft, label: draft.label.trim(), email: draft.email.trim(), project: draft.project.trim(), fable });
+    saveAccount({ ...draft, label: draft.label.trim(), email: draft.email.trim(), projects: cleanProjects([...draft.projects, projectText]), fable });
     onClose();
   };
 
@@ -279,10 +286,12 @@ export function AccountEditor({ accountId, onClose }: { accountId: string | null
             <input className="input mono ltr" dir="ltr" type="email" value={draft.email} onChange={(e) => set({ email: e.target.value })} placeholder="name@example.com" />
           </label>
         </div>
-        <ProjectInput
-          value={draft.project}
-          onChange={(project) => set({ project })}
-          placeholder="این اکانت درگیر چه پروژه‌ای است؟ مثلاً پروژه میرزا"
+        <ProjectsInput
+          value={draft.projects}
+          onChange={(projects) => set({ projects })}
+          text={projectText}
+          onText={setProjectText}
+          placeholder="این اکانت درگیر چه پروژه‌هایی است؟ مثلاً پروژه میرزا"
         />
         <div className="row-between wrap gap-16 end">
           <div className="stack-6">

@@ -6,7 +6,7 @@ const account = (over: Partial<Account> = {}): Account => ({
   id: 'a',
   label: 'اصلی',
   email: 'Main.Max@example.com',
-  project: '',
+  projects: [],
   plan: 'Max 5x',
   active: true,
   deviceIds: [],

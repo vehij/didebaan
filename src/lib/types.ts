@@ -53,8 +53,8 @@ export interface Account {
   id: string;
   label: string;
   email: string;
-  /** Free-text name of the project this account is working on, e.g. "پروژه میرزا". */
-  project: string;
+  /** Free-text names of the projects this account is working on, e.g. "پروژه میرزا". */
+  projects: string[];
   plan: Plan;
   active: boolean;
   deviceIds: string[];

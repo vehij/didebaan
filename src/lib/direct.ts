@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from 'react';
 // @ts-expect-error plain JS module shared with the browser extension
-import { parseUsage, planOf } from '../../extension/parse.js';
+import { parseBillingPage, parseUsage, planOf } from '../../extension/parse.js';
 import type { RemoteReport } from './remote';
 import { isTauri } from './storage';
 import { applyRemote, getDb, patchAccount } from './store';
@@ -26,10 +26,13 @@ interface Payload {
   email?: string | null;
   orgs?: { uuid?: string; name?: unknown; rate_limit_tier?: unknown; capabilities?: unknown }[];
   usage?: Record<string, unknown>;
+  /** The Billing page's sentences that carry the subscription's date. */
+  billing?: string;
 }
 
 type Limit = { pct: number; resetsAt: string | null } | null;
 const parse = parseUsage as (usage: unknown) => { session: Limit; weekly: Limit; fable: Limit; products: { name: string; pct: number }[] };
+const billing = parseBillingPage as (text: string) => { date: string; autoRenew: boolean } | null;
 const plan = planOf as (org: unknown) => string | null;
 
 export const DIRECT_DEVICE = 'دیده‌بان';
@@ -47,6 +50,7 @@ export function decodeReading(reading: Reading): Payload | null {
 /** Turns what the page read into the same report shape the extension sends; null when it carries no numbers. */
 export function reportFromPayload(payload: Payload, email: string, at: number): RemoteReport | null {
   let found: RemoteReport | null = null;
+  const renewal = typeof payload.billing === 'string' && payload.billing ? billing(payload.billing) : null;
   for (const org of payload.orgs ?? []) {
     const usage = org.uuid ? payload.usage?.[org.uuid] : undefined;
     if (!usage) continue;
@@ -62,6 +66,7 @@ export function reportFromPayload(payload: Payload, email: string, at: number): 
       weekly: r.weekly,
       fable: r.fable,
       products: r.products,
+      ...(renewal ? { renewal } : {}),
       device: DIRECT_DEVICE,
       capturedAt: when,
       receivedAt: when,

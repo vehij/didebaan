@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { AccountCard } from '../components/AccountCard';
 import { Icon } from '../components/Icon';
+import { ProjectsManager } from '../components/ProjectInput';
 import { Ago, Countdown, M, Segmented } from '../components/ui';
 import { readDirectNow, useDirectState } from '../lib/direct';
 import { syncNow, useSyncState } from '../lib/sync';
@@ -58,6 +59,7 @@ export function Dashboard({ onEdit, onNew }: { onEdit: (id: string) => void; onN
   const [sort, setSort] = useState<Sort>('reset');
   const [query, setQuery] = useState('');
   const [project, setProject] = useState(ALL_PROJECTS);
+  const [managing, setManaging] = useState(false);
 
   const devices = useMemo(() => new Map(db.devices.map((d) => [d.id, d])), [db.devices]);
   const active = db.accounts.filter((a) => a.active);
@@ -78,7 +80,7 @@ export function Dashboard({ onEdit, onNew }: { onEdit: (id: string) => void; onN
           !q ||
           a.label.toLowerCase().includes(q) ||
           a.email.toLowerCase().includes(q) ||
-          a.project.toLowerCase().includes(q) ||
+          a.projects.some((p) => p.toLowerCase().includes(q)) ||
           a.deviceIds.some((id) => {
             const d = devices.get(id);
             return !!d && (d.name.toLowerCase().includes(q) || d.project.toLowerCase().includes(q));
@@ -208,8 +210,13 @@ export function Dashboard({ onEdit, onNew }: { onEdit: (id: string) => void; onN
                     { value: 'inactive', label: <>غیرفعال <M className="count">{db.accounts.length - active.length}</M></> },
                   ]}
                 />
-                {projectOptions.length > 1 && (
-                  <Select<string> label="فیلتر پروژه" value={project} onChange={setProject} options={projectOptions} className="project-filter" />
+                {projectOptions.length > 2 && (
+                  <div className="row gap-6">
+                    <Select<string> label="فیلتر پروژه" value={project} onChange={setProject} options={projectOptions} className="project-filter" />
+                    <button type="button" className="btn manage-projects" aria-label="مدیریت پروژه‌ها" title="تغییر نام یا حذف پروژه‌ها" onClick={() => setManaging(true)}>
+                      <Icon name="sliders" size={15} />
+                    </button>
+                  </div>
                 )}
                 <div className="row gap-8 small muted">
                   مرتب‌سازی
@@ -238,6 +245,14 @@ export function Dashboard({ onEdit, onNew }: { onEdit: (id: string) => void; onN
             )}
           </section>
         </>
+      )}
+      {managing && (
+        <ProjectsManager
+          onClose={() => {
+            setManaging(false);
+            setProject(ALL_PROJECTS);
+          }}
+        />
       )}
     </div>
   );

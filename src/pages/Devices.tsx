@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { StatusPill } from '../components/AccountCard';
 import { Icon } from '../components/Icon';
-import { ProjectInput, ProjectTag } from '../components/ProjectInput';
+import { ProjectInput, ProjectsManager, ProjectTag } from '../components/ProjectInput';
 import { Bar, ConfirmDelete, Countdown, M, Modal, Segmented } from '../components/ui';
 import { WEEKDAY_NAMES, formatTime } from '../lib/jalali';
 import { limitOf, nextReset, scheduleOf, type LimitKind } from '../lib/time';
@@ -134,6 +134,7 @@ export function Devices() {
   const [editing, setEditing] = useState<string | 'new' | null>(null);
   const logins = db.accounts.reduce((n, a) => n + a.deviceIds.length, 0);
   const [project, setProject] = useState(ALL_PROJECTS);
+  const [managing, setManaging] = useState(false);
   const [status, setStatus] = useState<StatusFilter>('all');
   const inScope = db.devices.filter((d) => deviceInProject(d, project, db.accounts));
   const shown = inScope.filter((d) => status === 'all' || d.status === status);
@@ -173,7 +174,14 @@ export function Devices() {
               ]}
             />
           )}
-          {projectOptions.length > 1 && <Select<string> label="فیلتر پروژه" value={project} onChange={setProject} options={projectOptions} className="project-filter" />}
+          {projectOptions.length > 2 && (
+            <div className="row gap-6">
+              <Select<string> label="فیلتر پروژه" value={project} onChange={setProject} options={projectOptions} className="project-filter" />
+              <button type="button" className="btn manage-projects" aria-label="مدیریت پروژه‌ها" title="تغییر نام یا حذف پروژه‌ها" onClick={() => setManaging(true)}>
+                      <Icon name="sliders" size={15} />
+                    </button>
+            </div>
+          )}
           <button type="button" className="btn primary" onClick={() => setEditing('new')}>
             <Icon name="plus" size={17} stroke={2} />
             دستگاه جدید
@@ -301,6 +309,14 @@ export function Devices() {
         </>
       )}
 
+      {managing && (
+        <ProjectsManager
+          onClose={() => {
+            setManaging(false);
+            setProject(ALL_PROJECTS);
+          }}
+        />
+      )}
       {editing && <DeviceEditor key={editing} deviceId={editing === 'new' ? null : editing} onClose={() => setEditing(null)} />}
     </div>
   );
