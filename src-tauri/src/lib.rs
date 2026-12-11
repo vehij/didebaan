@@ -16,9 +16,11 @@ use tauri_plugin_updater::UpdaterExt;
 use tauri_plugin_autostart::MacosLauncher;
 use tauri_plugin_positioner::{Position, WindowExt};
 
+mod claude;
+
 const DB_FILE: &str = "didebaan.json";
 
-fn db_path(app: &tauri::AppHandle) -> Result<PathBuf, String> {
+pub(crate) fn db_path(app: &tauri::AppHandle) -> Result<PathBuf, String> {
     let dir = app.path().app_data_dir().map_err(|e| e.to_string())?;
     fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     Ok(dir.join(DB_FILE))
@@ -148,7 +150,18 @@ pub fn run() {
         .plugin(tauri_plugin_positioner::init())
         .plugin(tauri_plugin_autostart::init(MacosLauncher::LaunchAgent, Some(vec![BACKGROUND_ARG])))
         .manage(TrayState { hidden_at: Mutex::new(None) })
-        .invoke_handler(tauri::generate_handler![load_db, save_db, data_dir, export_backup, show_main])
+        .manage(claude::ClaudeState::default())
+        .invoke_handler(tauri::generate_handler![
+            load_db,
+            save_db,
+            data_dir,
+            export_backup,
+            show_main,
+            claude::claude_login,
+            claude::claude_poll,
+            claude::claude_results,
+            claude::claude_forget
+        ])
         .setup(|app| {
             let open = MenuItem::with_id(app, "open", "باز کردن داشبورد", true, None::<&str>)?;
             let quit = MenuItem::with_id(app, "quit", "خروج از دیده‌بان", true, Some("CmdOrCtrl+Q"))?;
@@ -173,6 +186,7 @@ pub fn run() {
                 .build(app)?;
 
             spawn_update_checks(app.handle().clone());
+            claude::spawn_polling(app.handle().clone());
 
             if std::env::args().any(|a| a == BACKGROUND_ARG) {
                 if let Some(main) = app.get_webview_window("main") {

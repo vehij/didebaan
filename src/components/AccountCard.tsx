@@ -166,7 +166,12 @@ export function AccountCard({
           </div>
         )}
         <div className="card-meta">
-          {remote ? (
+          {account.active && account.direct?.error === 'not-logged-in' ? (
+            <span className="synced warn-text" title="در ویرایش اکانت دوباره وارد claude.ai شو">
+              <Icon name="alert" size={11} />
+              نشست تمام شده
+            </span>
+          ) : remote ? (
             <span
               className={`synced ${now.getTime() - Date.parse(remote.capturedAt) > STALE_MS ? 'warn-text' : ''}`}
               title={`آخرین عدد خودکار${remote.device ? ` از ${remote.device}` : ''}`}

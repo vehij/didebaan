@@ -71,6 +71,16 @@ export interface Account {
   createdAt: string;
   /** Present once the browser extension has reported usage for this account's email. */
   remote?: RemoteInfo | null;
+  /** Present while the account is signed in to claude.ai inside Didebaan, which then reads its usage itself. */
+  direct?: DirectLink | null;
+}
+
+export interface DirectLink {
+  linkedAt: string;
+  /** When Didebaan last tried to read this account. */
+  checkedAt: string | null;
+  /** Why the last try gave no numbers ("not-logged-in", "timeout", …); null when it worked. */
+  error: string | null;
 }
 
 export interface UsageEntry {

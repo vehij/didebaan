@@ -1,4 +1,6 @@
-import { useState, type CSSProperties, type ReactNode } from 'react';
+import { useEffect, useState, type CSSProperties, type ReactNode } from 'react';
+import { linkAccount, readDirectNow, unlinkAccount, useDirectState } from '../lib/direct';
+import { isTauri } from '../lib/storage';
 import { WEEKDAY_NAMES, WEEK_ORDER, formatDate, formatTime, ymd } from '../lib/jalali';
 import { deleteAccount, newId, saveAccount, updateSettings, useDb } from '../lib/store';
 import { nextReset, type Schedule } from '../lib/time';
@@ -9,7 +11,7 @@ import { ProjectInput } from './ProjectInput';
 import { Select } from './Select';
 import { toneStyle } from './UsageMeter';
 import { TimePicker } from './TimePicker';
-import { ConfirmDelete, M, Modal, Segmented } from './ui';
+import { Ago, ConfirmDelete, M, Modal, Segmented } from './ui';
 
 export function blankAccount(): Account {
   const now = new Date();
@@ -137,6 +139,63 @@ function LimitSection({
   );
 }
 
+const DIRECT_ERRORS: Record<string, string> = {
+  'not-logged-in': 'نشست این اکانت تمام شده؛ دوباره وارد شو.',
+  timeout: 'آخرین بار claude.ai جواب نداد؛ دفعه‌ی بعد دوباره امتحان می‌شود.',
+  'no-email': 'ایمیل این اکانت پیدا نشد؛ ایمیل را بالا بنویس و دوباره وارد شو.',
+};
+
+/** Sign this account in to claude.ai inside Didebaan, so its usage is read without a browser. */
+function DirectSection({ account }: { account: Account | undefined }) {
+  const direct = useDirectState();
+  if (!isTauri()) return null;
+  const link = account?.direct;
+  const message = account ? direct.messages[account.id] : '';
+  return (
+    <section className="direct-section">
+      <div className="stack-2 grow min0">
+        <h3>
+          خواندن مستقیم از <M>claude.ai</M>
+        </h3>
+        {!account ? (
+          <span className="muted xsmall">اول اکانت را ذخیره کن؛ بعد از همین‌جا می‌توانی واردش شوی.</span>
+        ) : !link ? (
+          <span className="muted xsmall">یک بار همین‌جا وارد این اکانت شو تا دیده‌بان هر نیم ساعت خودش مصرف را بخواند؛ بدون Chrome و افزونه.</span>
+        ) : link.error ? (
+          <span className="warn-text xsmall">{DIRECT_ERRORS[link.error] ?? `آخرین خواندن ناموفق بود (${link.error}).`}</span>
+        ) : (
+          <span className="muted xsmall">
+            وصل است{link.checkedAt && <> · آخرین خواندن <Ago iso={link.checkedAt} now={new Date()} /></>}
+          </span>
+        )}
+        {message && <span className="error xsmall">{message}</span>}
+      </div>
+      {account && (
+        <div className="row gap-6">
+          {link && !link.error && (
+            <button type="button" className="btn" disabled={direct.busy} onClick={() => readDirectNow(account.id)}>
+              <span className={direct.busy ? 'spin' : undefined}>
+                <Icon name="refresh" size={14} />
+              </span>
+              خواندن الان
+            </button>
+          )}
+          {(!link || link.error === 'not-logged-in') && (
+            <button type="button" className="btn primary" onClick={() => linkAccount(account.id)}>
+              {link ? 'ورود دوباره' : 'ورود به claude.ai'}
+            </button>
+          )}
+          {link && (
+            <button type="button" className="btn ghost" onClick={() => unlinkAccount(account.id)}>
+              قطع اتصال
+            </button>
+          )}
+        </div>
+      )}
+    </section>
+  );
+}
+
 export function AccountEditor({ accountId, onClose }: { accountId: string | null; onClose: () => void }) {
   const db = useDb();
   const existing = accountId ? db.accounts.find((a) => a.id === accountId) : undefined;
@@ -144,6 +203,12 @@ export function AccountEditor({ accountId, onClose }: { accountId: string | null
   const [error, setError] = useState<string | null>(null);
   const [armed, setArmed] = useState(false);
   const set = (patch: Partial<Account>) => setDraft((d) => ({ ...d, ...patch }));
+
+  // Signing in from this dialog can fill in the account's email while the form is open.
+  const savedEmail = existing?.email ?? '';
+  useEffect(() => {
+    if (savedEmail) setDraft((d) => (d.email.trim() ? d : { ...d, email: savedEmail }));
+  }, [savedEmail]);
 
   const calendar = db.settings.calendar;
 
@@ -182,6 +247,7 @@ export function AccountEditor({ accountId, onClose }: { accountId: string | null
               armed={armed}
               setArmed={setArmed}
               onConfirm={() => {
+                if (existing.direct) void unlinkAccount(existing.id);
                 deleteAccount(existing.id);
                 onClose();
               }}
@@ -252,6 +318,8 @@ export function AccountEditor({ accountId, onClose }: { accountId: string | null
           ))}
         </div>
       </section>
+
+      <DirectSection account={existing} />
 
       <div className="limit-grid">
         <LimitSection

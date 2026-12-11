@@ -3076,3 +3076,15 @@ body {
 .sky-tick {
   font-size: 9.5px;
 }
+
+/* sign in to claude.ai inside the app */
+.direct-section {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 14px;
+  padding: 10px 14px;
+  border: 1px solid var(--border-soft);
+  border-radius: 13px;
+  background: var(--surface-2);
+}

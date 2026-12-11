@@ -1,0 +1,53 @@
+import { describe, expect, it } from 'vitest';
+import { judgeReading, type Reading } from './direct';
+
+const at = Date.parse('2026-10-26T10:00:00.000Z');
+const reading = (payload: unknown): Reading => ({ data: encodeURIComponent(JSON.stringify(payload)), at });
+const page = {
+  ok: true,
+  email: 'Main.Max@example.com',
+  orgs: [{ uuid: 'org-1', name: 'Personal', rate_limit_tier: 'default_claude_max_20x' }],
+  usage: {
+    'org-1': {
+      five_hour: { utilization: 11, resets_at: '2026-10-26T13:20:00Z' },
+      seven_day: { utilization: 79, resets_at: '2026-10-29T18:00:00Z' },
+      seven_day_fable: { utilization: 75, resets_at: '2026-10-29T18:00:00Z' },
+    },
+  },
+};
+
+describe('judgeReading', () => {
+  it('turns what the page read into a report for the account', () => {
+    const outcome = judgeReading({ email: 'main.max@example.com' }, reading(page));
+    expect(outcome.kind).toBe('ok');
+    if (outcome.kind !== 'ok') return;
+    expect(outcome.report).toMatchObject({
+      email: 'main.max@example.com',
+      plan: 'Max 20x',
+      session: { pct: 11 },
+      weekly: { pct: 79 },
+      fable: { pct: 75 },
+      capturedAt: '2026-10-26T10:00:00.000Z',
+    });
+  });
+
+  it('takes the email from the page when the account has none yet', () => {
+    const outcome = judgeReading({ email: ' ' }, reading(page));
+    expect(outcome).toMatchObject({ kind: 'ok', email: 'main.max@example.com' });
+  });
+
+  it('refuses a session that belongs to another account', () => {
+    expect(judgeReading({ email: 'other@example.com' }, reading(page))).toEqual({ kind: 'wrong-account', email: 'main.max@example.com' });
+  });
+
+  it('reports an expired session, a timeout and unreadable data as errors', () => {
+    expect(judgeReading({ email: 'a@b.co' }, reading({ ok: false, error: 'not-logged-in' }))).toEqual({ kind: 'error', error: 'not-logged-in' });
+    expect(judgeReading({ email: 'a@b.co' }, { error: 'timeout', at })).toEqual({ kind: 'error', error: 'timeout' });
+    expect(judgeReading({ email: 'a@b.co' }, { data: '%7Bnot json', at })).toEqual({ kind: 'error', error: 'unreadable' });
+  });
+
+  it('is ok without a report when the page has no usage numbers', () => {
+    const outcome = judgeReading({ email: 'main.max@example.com' }, reading({ ...page, usage: {} }));
+    expect(outcome).toMatchObject({ kind: 'ok', report: null });
+  });
+});

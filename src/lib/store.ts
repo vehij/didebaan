@@ -145,6 +145,8 @@ export function saveAccount(account: Account) {
     ? { ...account, total: { ...account.total, updatedAt: now }, fable: { ...account.fable, updatedAt: now } }
     : account;
   if ((prev?.renewalDate ?? null) !== account.renewalDate) next = { ...next, renewalUpdatedAt: now };
+  // Sync state belongs to the app, not to the form: a reading that arrived while the editor was open must survive saving.
+  if (prev) next = { ...next, remote: prev.remote, direct: prev.direct };
   commit({
     ...db,
     accounts: prev ? db.accounts.map((a) => (a.id === account.id ? next : a)) : [...db.accounts, next],
@@ -152,6 +154,12 @@ export function saveAccount(account: Account) {
       ? [...db.usage, { id: newId(), accountId: next.id, at: now, total: next.total.usedPct, fable: next.fable.usedPct, source: 'manual' }]
       : db.usage,
   });
+}
+
+/** Changes fields the app maintains itself (sync state), without recording a usage entry. */
+export function patchAccount(id: string, patch: Partial<Account>) {
+  if (!db.accounts.some((a) => a.id === id)) return;
+  commit({ ...db, accounts: db.accounts.map((a) => (a.id === id ? { ...a, ...patch } : a)) });
 }
 
 export function deleteAccount(id: string) {

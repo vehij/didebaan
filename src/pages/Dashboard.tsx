@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import { AccountCard } from '../components/AccountCard';
 import { Icon } from '../components/Icon';
 import { Ago, Countdown, M, Segmented } from '../components/ui';
+import { readDirectNow, useDirectState } from '../lib/direct';
 import { syncNow, useSyncState } from '../lib/sync';
 import { WEEKDAY_NAMES, formatDate, formatTime, ymd } from '../lib/jalali';
 import { allProjects, replaceDatabase, newId, useDb } from '../lib/store';
@@ -15,25 +16,31 @@ import { useNow } from '../lib/useNow';
 type Filter = 'all' | 'active' | 'inactive';
 type Sort = 'reset' | 'free' | 'renew' | 'name';
 
-/** Pulls the latest extension reports now; shows how fresh the last pull is. */
-function SyncButton({ now }: { now: Date }) {
+/** Reads every account now (extension reports and accounts signed in here); shows how fresh the last pull is. */
+function SyncButton({ now, server }: { now: Date; server: boolean }) {
   const sync = useSyncState();
+  const direct = useDirectState();
+  const busy = sync.busy || direct.busy;
+  const error = server ? sync.error : null;
   return (
     <button
       type="button"
-      className={`sync-btn ${sync.error ? 'failed' : ''}`}
-      onClick={() => syncNow()}
-      disabled={sync.busy}
-      title={sync.error ? `آخرین تلاش ناموفق بود: ${sync.error}` : 'گرفتن آخرین عددها از افزونه‌ها'}
+      className={`sync-btn ${error ? 'failed' : ''}`}
+      onClick={() => {
+        if (server) syncNow();
+        readDirectNow();
+      }}
+      disabled={busy}
+      title={error ? `آخرین تلاش ناموفق بود: ${error}` : 'گرفتن آخرین عددها'}
     >
-      <span className={sync.busy ? 'spin' : undefined}>
+      <span className={busy ? 'spin' : undefined}>
         <Icon name="refresh" size={13} />
       </span>
-      {sync.busy ? (
+      {busy ? (
         'در حال همگام‌سازی…'
-      ) : sync.error ? (
+      ) : error ? (
         'همگام نشد؛ دوباره'
-      ) : sync.lastSyncAt ? (
+      ) : server && sync.lastSyncAt ? (
         <>
           همگام‌سازی · <Ago iso={sync.lastSyncAt} now={now} />
         </>
@@ -188,7 +195,7 @@ export function Dashboard({ onEdit, onNew }: { onEdit: (id: string) => void; onN
             <div className="row-between wrap gap-12">
               <div className="row wrap gap-12">
                 <h2 className="section-title">اکانت‌ها</h2>
-                {db.settings.sync.key && <SyncButton now={now} />}
+                {(db.settings.sync.key || db.accounts.some((a) => a.direct)) && <SyncButton now={now} server={!!db.settings.sync.key} />}
               </div>
               <div className="row wrap gap-10">
                 <Segmented<Filter>

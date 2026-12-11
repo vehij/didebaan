@@ -7,6 +7,7 @@ import { App } from './App';
 import { checkNotifications } from './lib/notify';
 import { isTauri } from './lib/storage';
 import { initStore } from './lib/store';
+import { startDirect } from './lib/direct';
 import { startSync } from './lib/sync';
 import { startUpdateChecks } from './lib/updater';
 import { TrayPanel } from './pages/TrayPanel';
@@ -32,6 +33,7 @@ async function start() {
   if (!isPanel) {
     startUpdateChecks();
     startSync();
+    startDirect();
   }
   createRoot(document.getElementById('root')!).render(<StrictMode>{isPanel ? <TrayPanel /> : <App />}</StrictMode>);
 }
